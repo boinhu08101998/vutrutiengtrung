@@ -1096,9 +1096,9 @@ const recEl = new Audio(); recEl.preload = 'auto';
 function silentUrl() { const n = 2205, b = new ArrayBuffer(44 + n * 2), d = new DataView(b), w = (o, t) => [...t].forEach((c, k) => d.setUint8(o + k, c.charCodeAt(0)));
   w(0, 'RIFF'); d.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true); d.setUint32(24, 22050, true); d.setUint32(28, 44100, true); d.setUint16(32, 2, true); d.setUint16(34, 16, true); w(36, 'data'); d.setUint32(40, n * 2, true);
   return URL.createObjectURL(new Blob([b], { type: 'audio/wav' })); }
-function playRec(i, off) { // trả về đối tượng có stop()
-  if (!SIMPLE) { const s = AC.createBufferSource(); s.buffer = decoded[i].buf; s.connect(recGain); s.start(0, off); return s; }
-  recEl.src = recs[i].url; const go = () => { try { recEl.currentTime = off; } catch (e) { } recEl.play().catch(() => { }); };
+function playRec(i, off, mix) { // trả về đối tượng có stop(); mix=true: đi qua WebAudio (chỉ dùng khi xuất video)
+  if (mix && !SIMPLE) { const s = AC.createBufferSource(), gg = AC.createGain(); gg.gain.value = recs[i].gain || 1; s.buffer = decoded[i].buf; s.connect(gg); gg.connect(recGain); s.start(0, off); return s; }
+  recEl.src = recs[i].playUrl || recs[i].url; const go = () => { try { recEl.currentTime = off; } catch (e) { } recEl.play().catch(() => { }); };
   if (recEl.readyState >= 1) go(); else recEl.addEventListener('loadedmetadata', go, { once: true });
   return { stop: () => { recEl.pause(); } };
 }
@@ -1133,7 +1133,7 @@ $('#bgTest').addEventListener('click', () => {
   const v = vidEl(); bgEl.currentTime = v.currentTime || 0; bgGain.gain.setTargetAtTime(bgVol, AC.currentTime, 0.02);
   bgEl.play().then(() => { toast('🔊 Đang phát 4 giây nhạc nền tại ' + fmtT(bgEl.currentTime)); setTimeout(() => { if (v.paused) { bgGain.gain.setTargetAtTime(0, AC.currentTime, 0.05); bgEl.pause(); } }, 4000); }).catch(e => toast('Trình duyệt không phát được nhạc nền: ' + (e && e.name || '')));
 });
-$('#recVol').addEventListener('input', e => { if (recGain) recGain.gain.value = +e.target.value; });
+$('#recVol').addEventListener('input', e => { if (recGain) recGain.gain.value = +e.target.value; recEl.volume = Math.min(1, +e.target.value); });
 $('#bgVol').addEventListener('input', e => { bgVol = +e.target.value; if (bgGain && bgGain.gain.value > 0.001) bgGain.gain.value = bgVol; });
 function setBgBlob(blob, name) { if (bgGain) { try { bgGain.disconnect(); } catch (e) { } } bgSrc = null; bgGain = null; bgEl = new Audio(URL.createObjectURL(blob)); bgEl.preload = 'auto'; if (SIMPLE) bgEl.muted = true; attachBg(); bgBlob = blob; bgName = name; $('#bgInfo').textContent = '✔ Nhạc nền: ' + name; syncBg(); }
 $('#bgFile').addEventListener('change', e => { const f = e.target.files[0]; if (!f) return; setBgBlob(f, f.name); mediaSaved.bg = false; scheduleSave(); });
@@ -1227,7 +1227,7 @@ $('#cueList').addEventListener('click', e => {
   const s = e.target.closest('[data-seek],[data-jump]'); if (s) { const i = +(s.dataset.seek || s.dataset.jump); jumpTo(i, null); }
   const w = e.target.closest('[data-who]'); if (w) { const c = cues[+w.dataset.who]; c.who = c.who === '?' ? 'M' : c.who === 'M' ? 'F' : '?'; renderCues(); }
   const r = e.target.closest('[data-rec]'); if (r) startDub([+r.dataset.rec]);
-  const so = e.target.closest('[data-solo]'); if (so) { const r = recs[+so.dataset.solo]; if (!r) return; audioMode('playback'); if (soloEl) soloEl.pause(); soloEl = new Audio(r.url); soloEl.volume = 1; soloEl.play().then(() => toast('🎧 Đang phát giọng bạn (' + (r.dur ? r.dur.toFixed(1) + ' giây' : '') + ')')).catch(x => toast('Không phát được bản thu: ' + (x && x.name || ''))); return; }
+  const so = e.target.closest('[data-solo]'); if (so) { const r = recs[+so.dataset.solo]; if (!r) return; audioMode('playback'); if (soloEl) soloEl.pause(); soloEl = new Audio(r.playUrl || r.url); soloEl.volume = 1; soloEl.play().then(() => toast('🎧 Đang phát giọng bạn (' + (r.dur ? r.dur.toFixed(1) + ' giây' : '') + ')')).catch(x => toast('Không phát được bản thu: ' + (x && x.name || ''))); return; }
   const p = e.target.closest('[data-play]'); if (p) { const i = +p.dataset.play; if (vidEl().src) jumpTo(i, recEnd(i) + 0.4, 1.5); else new Audio(recs[i].url).play(); }
 });
 // --- Phát giọng của bạn mỗi khi video chạy qua câu đã thu (dù bấm play, tua hay bấm vào câu) ---
@@ -1246,11 +1246,17 @@ async function decodeOne(i) {
     const ch = buf.getChannelData(best); for (let c = 0; c < buf.numberOfChannels; c++) if (c !== best) buf.copyToChannel(ch, c);
     recs[i].chs = buf.numberOfChannels; recs[i].ch = best;
     let pk = 0, ss = 0; for (let k = 0; k < ch.length; k++) { const x = Math.abs(ch[k]); if (x > pk) pk = x; ss += x * x; }
+    // bản để nghe: mono, tự nâng âm lượng (giọng thu nhỏ vẫn nghe rõ)
+    const g = pk > 0.001 ? Math.min(8, 0.9 / pk) : 1; if (recs[i].playUrl) URL.revokeObjectURL(recs[i].playUrl); recs[i].playUrl = URL.createObjectURL(wavOf(ch, buf.sampleRate, g)); recs[i].gain = g;
     recs[i].peak = pk; recs[i].dur = buf.duration; recs[i].rms = Math.sqrt(ss / Math.max(1, ch.length));
   } catch (e) { recs[i].bad = true; toast('Không đọc được bản thu câu ' + (i + 1) + ' — hãy thu lại.'); }
   renderCuesSoon();
 }
 let rcT = null; function renderCuesSoon() { clearTimeout(rcT); rcT = setTimeout(renderCues, 150); }
+function wavOf(ch, sr, g) { const n = ch.length, b = new ArrayBuffer(44 + n * 2), d = new DataView(b), w = (o, t) => [...t].forEach((c, k) => d.setUint8(o + k, c.charCodeAt(0)));
+  w(0, 'RIFF'); d.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true); d.setUint32(24, sr, true); d.setUint32(28, sr * 2, true); d.setUint16(32, 2, true); d.setUint16(34, 16, true); w(36, 'data'); d.setUint32(40, n * 2, true);
+  for (let k = 0; k < n; k++) { const x = Math.max(-1, Math.min(1, ch[k] * g)); d.setInt16(44 + k * 2, x * 32767, true); }
+  return new Blob([b], { type: 'audio/wav' }); }
 function recBadge(i) { const r = recs[i]; if (!r) return ''; if (r.bad) return '<small class="recq bad">⚠️ bản thu lỗi, thu lại</small>'; if (r.peak == null) return ''; const lv = Math.round(Math.min(1, r.peak) * 100);
   return r.peak < 0.02 ? `<small class="recq bad">⚠️ gần như im lặng (${r.dur.toFixed(1)} giây) — kiểm tra micro</small>` : r.peak < 0.08 ? `<small class="recq warn">🔉 nhỏ (${lv}%) · ${r.dur.toFixed(1)} giây — nói to hơn hoặc tăng âm lượng giọng</small>` : `<small class="recq ok">🎙 ${r.dur.toFixed(1)} giây · âm lượng ${lv}%</small>`; }
 // chọn micro
@@ -1332,7 +1338,7 @@ async function playDub(record) {
   const tick = () => {
     if (!previewing) return; const t = v.currentTime; const i = mineAt(t); const mine = i >= 0;
     applyMix(!!mine);
-    if (mine && !started.has(i)) { started.add(i); playRec(i, Math.max(0, t - cues[i].start)); }
+    if (mine && !started.has(i)) { started.add(i); playRec(i, Math.max(0, t - cues[i].start), !!mr); }
     if (rangeB != null && t >= rangeB) v.pause();
     if (v.ended || v.paused) { previewing = false; if (SIMPLE) recEl.pause(); endMix(); if (mr) mr.stop(); return; }
     requestAnimationFrame(tick);
