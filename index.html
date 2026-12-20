@@ -387,7 +387,7 @@ ol.howto li{margin:4px 0}
 /* ================== VŨ TRỤ TIẾNG TRUNG — app.js ================== */
 (function () {
 'use strict';
-const BUILD = '20/12 18:10';
+const BUILD = '20/12 18:20';
 if (!window.LESSONS || !window.LESSONS[1]) return;
 const L = window.LESSONS[1];
 const $ = (s, r = document) => r.querySelector(s);
@@ -1246,7 +1246,7 @@ function alog(m) { const v = vidEl(); alogLines.push(`[${new Date().toLocaleTime
 recEl.addEventListener('playing', () => alog(`▶ thẻ audio đang phát giọng bạn (volume ${recEl.volume}, muted ${recEl.muted}, từ ${recEl.currentTime.toFixed(2)}s)`));
 recEl.addEventListener('pause', () => alog('⏸ thẻ audio dừng'));
 recEl.addEventListener('error', () => alog('❌ thẻ audio lỗi: ' + (recEl.error && recEl.error.code)));
-function jumpTo(i, until, pre) { alog(`Bấm nghe lại câu ${i + 1}: tua về ${Math.max(0, cues[i].start - (pre || 0)).toFixed(2)}s, dừng ở ${until.toFixed(2)}s · bản thu: ${recs[i] ? 'có' : 'KHÔNG'} · giải mã: ${decoded[i] ? decoded[i].buf.duration.toFixed(2) + 's' : 'CHƯA'} · vai câu: ${cues[i].who}, vai đang chọn: ${dubRole} · "dùng bản thu" ${$('#useMine').checked ? 'bật' : 'TẮT'} · AudioContext ${AC ? AC.state : 'chưa tạo'} · SIMPLE ${SIMPLE}`); const v = vidEl(); if (!v.src) return; stopMon(); v.currentTime = Math.max(0, cues[i].start - (pre || 0)); stopAt = until; v.play(); }
+function jumpTo(i, until, pre) { alog(`${until != null ? 'Bấm nghe lại' : 'Bấm vào'} câu ${i + 1}: tua về ${Math.max(0, cues[i].start - (pre || 0)).toFixed(2)}s, dừng ở ${until != null ? until.toFixed(2) + 's' : 'không dừng'} · bản thu: ${recs[i] ? 'có' : 'KHÔNG'} · giải mã: ${decoded[i] ? decoded[i].buf.duration.toFixed(2) + 's' : 'CHƯA'} · vai câu: ${cues[i].who}, vai đang chọn: ${dubRole} · "dùng bản thu" ${$('#useMine').checked ? 'bật' : 'TẮT'} · AudioContext ${AC ? AC.state : 'chưa tạo'} · SIMPLE ${SIMPLE}`); const v = vidEl(); if (!v.src) return; stopMon(); v.currentTime = Math.max(0, cues[i].start - (pre || 0)); stopAt = until; v.play(); }
 function stopMon() { if (monSrc) alog('dừng bản thu'); if (monSrc) { try { monSrc.stop(); } catch (e) { } monSrc = null; } monCue = -1; }
 async function decodeOne(i) {
   if (!recs[i]) return; ensureGraph();
