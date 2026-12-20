@@ -1355,7 +1355,8 @@ $('#draftExp').addEventListener('click', async () => {
   await saveProj().catch(() => { });
   const rec = {}; for (const [i, r] of Object.entries(recs)) rec[i] = { type: r.blob.type || 'audio/webm', b64: await b64of(r.blob) };
   const name = ($('#projName').value || 'ban-nhap').trim();
-  const pack = { kind: 'hskverse-dub', v: 1, name, vidName, bgName, cues, dubRole, rangeA, rangeB, recs: rec, exported: Date.now() };
+  const bg = bgBlob && bgBlob.size < 40e6 ? { type: bgBlob.type || 'audio/mp4', b64: await b64of(bgBlob) } : null;
+  const pack = { kind: 'hskverse-dub', v: 1, name, vidName, bgName, bg, cues, dubRole, rangeA, rangeB, recs: rec, exported: Date.now() };
   await download(name.replace(/[\\/:*?"<>|]+/g, '-') + '.longtieng.json', JSON.stringify(pack), 'application/json');
 });
 $('#draftImp').addEventListener('change', async e => {
@@ -1364,9 +1365,10 @@ $('#draftImp').addEventListener('change', async e => {
   if (!p || p.kind !== 'hskverse-dub' || !Array.isArray(p.cues)) { toast('File này không phải bản nháp lồng tiếng (.longtieng.json).'); return; }
   const id = 'p' + Date.now(), rb = {};
   Object.entries(p.recs || {}).forEach(([i, r]) => rb[i] = blobOf(r.b64, r.type));
-  try { await dbPut('projects', { id, name: p.name + ' (nhập)', vidName: p.vidName || '', hasVideo: false, bgName: p.bgName || '', hasBg: false, cues: p.cues, recs: rb, dubRole: p.dubRole || 'F', rangeA: p.rangeA, rangeB: p.rangeB, created: Date.now(), updated: Date.now() }); }
+  try { await dbPut('projects', { id, name: p.name, vidName: p.vidName || '', hasVideo: false, bgName: p.bgName || '', hasBg: false, cues: p.cues, recs: rb, dubRole: p.dubRole || 'F', rangeA: p.rangeA, rangeB: p.rangeB, created: Date.now(), updated: Date.now() }); }
   catch (x) { toast('Không lưu được vào thư viện (bộ nhớ đầy?)'); return; }
-  await openProj(id); toast(`Đã nhập “${p.name}” (${Object.keys(rb).length} câu đã thu). Giờ chọn lại video ${p.vidName || ''}${p.bgName ? ' và nhạc nền' : ''}.`);
+  if (p.bg && p.bg.b64) { try { await dbPut('media', { id: id + ':bg', blob: blobOf(p.bg.b64, p.bg.type) }); await dbPut('projects', Object.assign(await dbGet('projects', id), { hasBg: true })); } catch (x) { } }
+  await openProj(id); toast(`Đã nhập “${p.name}” (${Object.keys(rb).length} câu đã thu${p.bg ? ', có nhạc nền' : ''}). Giờ bấm “🎞 Chọn video” và chọn ${p.vidName || 'video'}.`);
 });
 renderLib();
 function ffmpegScript() {
