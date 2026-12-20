@@ -387,7 +387,7 @@ ol.howto li{margin:4px 0}
 /* ================== VŨ TRỤ TIẾNG TRUNG — app.js ================== */
 (function () {
 'use strict';
-const BUILD = '20/12 18:50';
+const BUILD = '20/12 19:35';
 if (!window.LESSONS || !window.LESSONS[1]) return;
 const L = window.LESSONS[1];
 const $ = (s, r = document) => r.querySelector(s);
@@ -1350,10 +1350,12 @@ async function playDub(record) {
     const dest = AC.createMediaStreamDestination(); mixOut.connect(dest);
     v.currentTime = rangeA || 0; await new Promise(r => v.addEventListener('seeked', r, { once: true }));
     const vt = v.captureStream().getVideoTracks();
-    const type = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t));
-    mr = new MediaRecorder(new MediaStream([...vt, ...dest.stream.getAudioTracks()]), { mimeType: type, videoBitsPerSecond: 4e6 });
+    // ưu tiên MP4 (xem được trên điện thoại/iPhone); Chrome cũ thì mới dùng WebM
+    const type = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4;codecs=avc1.4D401F,mp4a.40.2', 'video/mp4;codecs=avc1.42E01F,mp4a.40.2', 'video/mp4;codecs=avc1,mp4a', 'video/mp4;codecs=avc3,mp4a.40.2', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t));
+    const isMp4 = /mp4/.test(type);
+    mr = new MediaRecorder(new MediaStream([...vt, ...dest.stream.getAudioTracks()]), { mimeType: type, videoBitsPerSecond: 2.5e6, audioBitsPerSecond: 160000 });
     mr.ondataavailable = e => e.data.size && chunks.push(e.data);
-    mr.onstop = () => { mixOut.disconnect(dest); const outName = (vidName ? vidName.replace(/\.[^.]+$/, '') : 'clip') + (rangeA != null || rangeB != null ? `_${fmtT(rangeA || 0).replace(/[:.]/g, '-')}` : '') + '_long-tieng.webm'; const outBlob = new Blob(chunks, { type: 'video/webm' }); download(outName, outBlob, 'video/webm'); dbPut('exports', { id: 'e' + Date.now(), proj: curProj, name: outName, blob: outBlob, created: Date.now() }).then(renderLib).catch(() => toast('Không lưu được video vào thư viện (bộ nhớ đầy?)')); toast('Đã xuất ' + outName + ' và lưu vào Thư viện'); $('#exportBtn').disabled = false; };
+    mr.onstop = () => { mixOut.disconnect(dest); const outName = (vidName ? vidName.replace(/\.[^.]+$/, '') : 'clip') + (rangeA != null || rangeB != null ? `_${fmtT(rangeA || 0).replace(/[:.]/g, '-')}` : '') + '_long-tieng.' + (isMp4 ? 'mp4' : 'webm'); const outBlob = new Blob(chunks, { type: isMp4 ? 'video/mp4' : 'video/webm' }); download(outName, outBlob, outBlob.type); dbPut('exports', { id: 'e' + Date.now(), proj: curProj, name: outName, blob: outBlob, created: Date.now() }).then(renderLib).catch(() => toast('Không lưu được video vào thư viện (bộ nhớ đầy?)')); toast('Đã xuất ' + outName + ' và lưu vào Thư viện' + (isMp4 ? '' : ' (WebM: điện thoại có thể không mở được, xem mục ffmpeg để đổi sang MP4)')); $('#exportBtn').disabled = false; };
     $('#exportBtn').disabled = true; toast('Đang xuất — video phải chạy hết từ đầu đến cuối, đừng tua.');
   } else { const f = cues.find(inRange); v.currentTime = rangeA != null ? rangeA : f ? Math.max(0, f.start - 1) : 0; }
   previewing = true; const started = new Set(); applyMix(false);
@@ -1419,7 +1421,7 @@ $('#tab-video').addEventListener('click', async e => {
   const o = e.target.closest('[data-libopen]'); if (o) { if (o.dataset.libopen !== curProj) openProj(o.dataset.libopen); return; }
   const d = e.target.closest('[data-libdel]'); if (d) { const id = d.dataset.libdel; if (!d.dataset.armed) { d.dataset.armed = 1; d.textContent = 'Bấm lần nữa để xóa hẳn'; return; } await dbDel('projects', id); await dbDel('media', id + ':video'); await dbDel('media', id + ':bg'); if (id === curProj) curProj = null; renderLib(); return; }
   const vw = e.target.closest('[data-exview]'); if (vw) { const x = await dbGet('exports', vw.dataset.exview); const pv = $('#exPlayer'); if (pv.src) URL.revokeObjectURL(pv.src); pv.src = URL.createObjectURL(x.blob); pv.hidden = false; pv.play(); pv.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
-  const dl = e.target.closest('[data-exdl]'); if (dl) { const x = await dbGet('exports', dl.dataset.exdl); download(x.name, x.blob, 'video/webm'); return; }
+  const dl = e.target.closest('[data-exdl]'); if (dl) { const x = await dbGet('exports', dl.dataset.exdl); download(x.name, x.blob, x.blob.type || 'video/webm'); return; }
   const xd = e.target.closest('[data-exdel]'); if (xd) { if (!xd.dataset.armed) { xd.dataset.armed = 1; xd.textContent = 'Bấm lần nữa để xóa hẳn'; return; } await dbDel('exports', xd.dataset.exdel); renderLib(); }
 });
 $('#saveNow').addEventListener('click', () => { if (!cues.length) { toast('Chưa có gì để lưu.'); return; } saveProj().then(() => toast('Đã lưu nháp')); });
