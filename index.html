@@ -305,7 +305,7 @@ ol.howto li{margin:4px 0}
    <h4>Video đã xuất</h4><div id="libExports"></div><video id="exPlayer" controls hidden style="width:100%;max-height:380px;border-radius:12px;margin-top:8px;background:#000"></video></div>
   <div class="card">
    <div class="row"><input class="inp" id="projName" placeholder="Tên bản lồng tiếng (tự đặt theo tên video)" style="max-width:320px;margin:0"><button class="btn ghost small" id="saveNow">💾 Lưu nháp</button><button class="link" id="newProj">＋ Bản mới</button><span id="saveInfo" class="muted small"></span></div>
-   <div class="row"><label class="btn ghost small">🎞 Chọn video<input type="file" id="vidFile" accept="video/*" hidden></label><label class="btn ghost small">📄 Nạp .srt/.vtt/.json<input type="file" id="subFile" hidden></label><label class="btn ghost small">🎵 Nạp nhạc nền (không lời)<input type="file" id="bgFile" accept="audio/*,video/*" hidden></label><span id="bgInfo" class="muted small"></span><button class="btn ghost small" id="demoBtn">Kịch bản mẫu (không video)</button></div>
+   <div class="row"><label class="btn ghost small">🎞 Chọn video<input type="file" id="vidFile" accept="video/*" hidden></label><label class="btn ghost small">📄 Nạp .srt/.vtt/.json<input type="file" id="subFile" hidden></label><label class="btn ghost small">🎵 Nạp nhạc nền (không lời)<input type="file" id="bgFile" accept="audio/*,video/*" hidden></label><span id="bgInfo" class="muted small"></span><button class="btn ghost small" id="bgTest">🔊 Nghe thử nhạc nền</button><button class="btn ghost small" id="demoBtn">Kịch bản mẫu (không video)</button></div>
    <details><summary>Dán phụ đề / JSON từ Claude</summary><textarea id="subPaste" rows="4" placeholder='[{"start":1.2,"end":3.4,"zh":"你好","py":"nǐ hǎo","vi":"Xin chào","who":"F"}]'></textarea><button class="btn small" id="subPasteBtn">Nạp</button></details>
    <div id="spkMap" class="row"></div>
    <div class="row rangebar"><b class="small">✂️ Đoạn luyện:</b> <label class="small">Từ <input id="rgA" class="inp tm" placeholder="0:00"></label><button class="mini" id="rgNowA" title="Lấy thời điểm video đang dừng">⏱ lấy giờ hiện tại</button>
@@ -318,7 +318,7 @@ ol.howto li{margin:4px 0}
    <div class="row"><label class="small"><input type="checkbox" id="showPyV" checked> pinyin</label><label class="small"><input type="checkbox" id="showViV" checked> nghĩa</label><label class="small"><input type="checkbox" id="onlyMine"> chỉ hiện lời thoại vai tôi</label><label class="small"><input type="checkbox" id="useMine" checked> phát giọng tôi ở câu đã thu</label>
     <button class="btn ghost small" id="loopBtn">🔁 Lặp câu hiện tại</button><label class="small">Tốc độ xem <select id="slowBtn"><option value="1">1×</option><option value="0.85">0.85×</option><option value="0.7">0.7×</option></select></label><span id="dubInfo" class="muted small"></span></div>
    <div class="row"><label class="small">🎤 Micro: <select id="micSel"><option value="">Micro mặc định</option></select></label><button class="btn ghost small" id="micTest">Thử micro</button><span class="micmeter"><i id="micBar"></i></span><span id="micRes" class="small"></span></div>
-   <div class="row"><label class="small">🎙 Âm lượng giọng bạn <input type="range" id="recVol" min="0.3" max="3" step="0.1" value="1.2"></label><label class="small">🎵 Âm lượng nhạc nền <input type="range" id="bgVol" min="0" max="2" step="0.1" value="1"></label></div>
+   <div class="row"><label class="small">🎙 Âm lượng giọng bạn <input type="range" id="recVol" min="0.3" max="3" step="0.1" value="1.2"></label><label class="small">🎵 Âm lượng nhạc nền <input type="range" id="bgVol" min="0" max="4" step="0.1" value="1.5"></label></div>
    <div id="cueList"></div>
    <details><summary>Dự phòng: ghép thành .mp4 bằng ffmpeg</summary><div class="row"><button class="btn ghost small" id="dlRecs">Tải tất cả bản thu</button><button class="btn small" id="ffCopy">Chép lệnh</button></div><textarea id="ffmpeg" rows="4" readonly></textarea></details>
   </div>
@@ -1087,7 +1087,7 @@ $('#showViV').addEventListener('change', e => $('#tab-video').classList.toggle('
 const curCue = t => cues.findIndex(c => t >= c.start && t < c.end);
 
 // --- Âm thanh: định tuyến tiếng gốc qua WebAudio để tắt/bật chính xác và xuất file ---
-let AC = null, origGain = null, mixOut = null, recGain = null, bgVol = 1;
+let AC = null, origGain = null, mixOut = null, recGain = null, bgVol = 1.5;
 function ensureGraph() {
   if (AC) return; const v = vidEl();
   AC = new (window.AudioContext || window.webkitAudioContext)();
@@ -1105,6 +1105,17 @@ function endMix() { setOrig(true); setBg(false); }
 function syncBg() { const v = vidEl(); if (!bgEl || !v.src) return; bgEl.playbackRate = v.playbackRate; if (Math.abs(bgEl.currentTime - v.currentTime) > 0.12) bgEl.currentTime = v.currentTime; if (v.paused) bgEl.pause(); else bgEl.play().catch(() => { }); }
 ['play', 'pause', 'seeked', 'ratechange'].forEach(ev => $('#vid').addEventListener(ev, syncBg));
 setInterval(() => { if (bgEl && !vidEl().paused) syncBg(); }, 1000);
+/* iPad/iPhone: Safari chỉ cho phát âm thanh khi người dùng chạm; mở khóa nhạc nền & AudioContext ở lần chạm đầu */
+['pointerdown', 'touchend', 'click'].forEach(ev => document.addEventListener(ev, () => {
+  if (AC && AC.state !== 'running') AC.resume().catch(() => { });
+  if (bgEl && !bgEl._ok) { bgEl._ok = 1; const v = vidEl(); bgEl.play().then(() => { if (v.paused && !(bgEl._hold > Date.now())) bgEl.pause(); }).catch(() => { bgEl._ok = 0; }); }
+}, true));
+$('#bgTest').addEventListener('click', () => {
+  if (!bgEl) { toast('Chưa có nhạc nền: bấm “🎵 Nạp nhạc nền” trước.'); return; }
+  bgEl._hold = Date.now() + 4500; ensureGraph(); attachBg(); if (AC.state !== 'running') AC.resume();
+  const v = vidEl(); bgEl.currentTime = v.currentTime || 0; bgGain.gain.setTargetAtTime(bgVol, AC.currentTime, 0.02);
+  bgEl.play().then(() => { toast('🔊 Đang phát 4 giây nhạc nền tại ' + fmtT(bgEl.currentTime)); setTimeout(() => { if (v.paused) { bgGain.gain.setTargetAtTime(0, AC.currentTime, 0.05); bgEl.pause(); } }, 4000); }).catch(e => toast('Trình duyệt không phát được nhạc nền: ' + (e && e.name || '')));
+});
 $('#recVol').addEventListener('input', e => { if (recGain) recGain.gain.value = +e.target.value; });
 $('#bgVol').addEventListener('input', e => { bgVol = +e.target.value; if (bgGain && bgGain.gain.value > 0.001) bgGain.gain.value = bgVol; });
 function setBgBlob(blob, name) { if (bgGain) { try { bgGain.disconnect(); } catch (e) { } } bgSrc = null; bgGain = null; bgEl = new Audio(URL.createObjectURL(blob)); bgEl.preload = 'auto'; attachBg(); bgBlob = blob; bgName = name; $('#bgInfo').textContent = '✔ Nhạc nền: ' + name; syncBg(); }
