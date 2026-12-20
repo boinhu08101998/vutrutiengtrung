@@ -387,7 +387,7 @@ ol.howto li{margin:4px 0}
 /* ================== VŨ TRỤ TIẾNG TRUNG — app.js ================== */
 (function () {
 'use strict';
-const BUILD = '20/12 18:20';
+const BUILD = '20/12 18:50';
 if (!window.LESSONS || !window.LESSONS[1]) return;
 const L = window.LESSONS[1];
 const $ = (s, r = document) => r.querySelector(s);
@@ -1161,12 +1161,21 @@ async function startDub(targets) {
   let stream; audioMode('play-and-record'); try { stream = await navigator.mediaDevices.getUserMedia({ audio: micConstraints() }); } catch (e) { micFail(e); return; }
   ensureGraph(); await AC.resume();
   const first = cues[targets[0]], last = cues[targets[targets.length - 1]];
-  dubbing = { stream, targets: new Set(targets), mr: null, cur: -1, endAt: last.end + 0.8 }; const recsDone = { has: i => dubbing && dubbing.done && dubbing.done.has(i) };
+  // micro USB/card livestream cần một lúc mới bắt đầu gửi tiếng: đợi tới khi có tín hiệu (tối đa 2 giây)
+  try { const an = AC.createAnalyser(), ms = AC.createMediaStreamSource(stream); ms.connect(an); const buf = new Float32Array(an.fftSize), t0 = performance.now();
+    while (performance.now() - t0 < 2000) { an.getFloatTimeDomainData(buf); if (buf.some(x => Math.abs(x) > 1e-4)) break; await new Promise(r => setTimeout(r, 50)); }
+    ms.disconnect(); alog(`micro sẵn sàng sau ${Math.round(performance.now() - t0)} ms`); } catch (e) { }
+  try { const tr = stream.getAudioTracks()[0], st = tr.getSettings(); alog(`micro: "${tr.label}" · bật=${tr.enabled} · tắt tiếng=${tr.muted} · khử vọng=${st.echoCancellation} · lọc ồn=${st.noiseSuppression} · tự chỉnh mức=${st.autoGainControl} · ${st.sampleRate || '?'} Hz · ${st.channelCount || '?'} kênh`); tr.onmute = () => alog('⚠️ micro bị hệ thống tắt tiếng (mute)'); tr.onended = () => alog('⚠️ micro bị ngắt'); } catch (e) { }
+  // câu nằm sát đầu phim: đếm ngược 3-2-1 trước khi chạy video
+  if (first.start < 3) { v.pause(); v.currentTime = 0; for (const n of [3, 2, 1]) { prompter(first, 'ready', 0, n); await new Promise(r => setTimeout(r, 800)); } }
+  dubbing = { stream, targets: new Set(targets), mr: null, cur: -1, endAt: last.end + 0.8 };
+  try { dubbing.an = AC.createAnalyser(); dubbing.ms = AC.createMediaStreamSource(stream); dubbing.ms.connect(dubbing.an); dubbing.buf = new Float32Array(dubbing.an.fftSize); } catch (e) { } const recsDone = { has: i => dubbing && dubbing.done && dubbing.done.has(i) };
   v.currentTime = Math.max(0, first.start - 3); applyMix(false); v.play();
   const tick = () => {
     if (!dubbing) return; const t = v.currentTime;
     // câu sắp tới trong danh sách cần thu
     const nextI = targets.find(i => t < cues[i].end && !recsDone.has(i));
+    if (dubbing.cur >= 0 && dubbing.an) { dubbing.an.getFloatTimeDomainData(dubbing.buf); for (const x of dubbing.buf) { const a = Math.abs(x); if (a > dubbing.pk) dubbing.pk = a; } }
     if (dubbing.cur >= 0) { const c = cues[dubbing.cur], k = (t - c.start) / (c.end - c.start);
       if (!freeRec()) { prompter(c, 'rec', Math.min(1, k)); if (t >= c.end) stopSeg(); }
       else { if (!dubbing.shown || dubbing.shown !== (k >= 1 ? 'over' : 'rec') || k < 1) { prompter(c, k >= 1 ? 'over' : 'rec', Math.min(1, k)); dubbing.shown = k >= 1 ? 'over' : 'rec'; }
@@ -1184,14 +1193,14 @@ async function startDub(targets) {
   requestAnimationFrame(tick);
 }
 function startSeg(i) {
-  const d = dubbing; d.cur = i; applyMix(true); (d.done = d.done || new Set()).add(i);
+  const d = dubbing; d.cur = i; d.pk = 0; applyMix(true); (d.done = d.done || new Set()).add(i);
   const chunks = []; const mr = new MediaRecorder(d.stream); d.mr = mr; const t0 = vidEl().currentTime;
   mr.ondataavailable = e => chunks.push(e.data);
   mr.onstop = () => { const blob = new Blob(chunks, { type: mr.mimeType || 'audio/webm' }); if (recs[i]) URL.revokeObjectURL(recs[i].url); recs[i] = { blob, url: URL.createObjectURL(blob), lag: Math.max(0, t0 - cues[i].start) }; decodeOne(i); renderCues(); };
   mr.start();
 }
-function stopSeg() { const d = dubbing; d.shown = null; if (d.mr && d.mr.state === 'recording') d.mr.stop(); prompter(cues[d.cur], 'done', 1); d.cur = -1; applyMix(false); }
-function endDub() { const v = vidEl(); if (!dubbing) return; if (dubbing.cur >= 0) stopSeg(); dubbing.stream.getTracks().forEach(t => t.stop()); dubbing = null; setTimeout(() => audioMode('playback'), 300); v.pause(); endMix(); setTimeout(() => { $('#prompter').hidden = true; }, 1200); toast('Xong! Bấm “Nghe thử bản lồng tiếng”.'); }
+function stopSeg() { const d = dubbing; d.shown = null; if (d.cur >= 0) alog(`thu xong câu ${d.cur + 1}: mức micro cao nhất lúc thu = ${Math.round((d.pk || 0) * 100)}%`); if (d.mr && d.mr.state === 'recording') d.mr.stop(); prompter(cues[d.cur], 'done', 1); d.cur = -1; applyMix(false); }
+function endDub() { const v = vidEl(); if (!dubbing) return; if (dubbing.cur >= 0) stopSeg(); try { dubbing.ms && dubbing.ms.disconnect(); } catch (e) { } dubbing.stream.getTracks().forEach(t => t.stop()); dubbing = null; setTimeout(() => audioMode('playback'), 300); v.pause(); endMix(); setTimeout(() => { $('#prompter').hidden = true; }, 1200); toast('Xong! Bấm “Nghe thử bản lồng tiếng”.'); }
 $('#stopDub').addEventListener('click', endDub);
 $('#alogCopy').addEventListener('click', () => { copyText(navigator.userAgent + '\nBản ' + BUILD + '\n' + alogLines.join('\n')); toast('Đã chép nhật ký — dán vào chat với Claude'); });
 $('#buildTag').textContent = 'Phiên bản trang: ' + BUILD;
