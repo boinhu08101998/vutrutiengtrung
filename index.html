@@ -321,6 +321,7 @@ ol.howto li{margin:4px 0}
    <div class="row"><label class="small">🎤 Micro: <select id="micSel"><option value="">Micro mặc định</option></select></label><label class="small" title="Chỉ bật nếu bạn dùng loa ngoài thay vì tai nghe. Với card livestream (K18…) bật cái này có thể làm mất giọng khi phim đang phát."><input type="checkbox" id="micAec"> khử tiếng vọng</label><button class="btn ghost small" id="micTest">Thử micro</button><span class="micmeter"><i id="micBar"></i></span><span id="micRes" class="small"></span></div>
    <div class="row"><label class="small">🎙 Âm lượng giọng bạn <input type="range" id="recVol" min="0.3" max="3" step="0.1" value="1.2"></label><label class="small">🎵 Âm lượng nhạc nền <input type="range" id="bgVol" min="0" max="4" step="0.1" value="1.5"></label></div>
    <div id="cueList"></div>
+   <details class="small" id="alogBox"><summary>🔍 Nhật ký âm thanh (gửi cho Claude khi bị lỗi)</summary><p class="muted">Bấm “▶ Nghe lại câu này”, đợi câu phát xong, rồi bấm Chép và dán vào chat. <span id="buildTag"></span></p><textarea id="alog" readonly rows="8" style="width:100%;font:12px monospace"></textarea><button class="btn ghost small" id="alogCopy">📋 Chép nhật ký</button></details>
    <details><summary>Dự phòng: ghép thành .mp4 bằng ffmpeg</summary><div class="row"><button class="btn ghost small" id="dlRecs">Tải tất cả bản thu</button><button class="btn small" id="ffCopy">Chép lệnh</button></div><textarea id="ffmpeg" rows="4" readonly></textarea></details>
   </div>
 </section>
@@ -386,6 +387,7 @@ ol.howto li{margin:4px 0}
 /* ================== VŨ TRỤ TIẾNG TRUNG — app.js ================== */
 (function () {
 'use strict';
+const BUILD = '20/12 18:00';
 if (!window.LESSONS || !window.LESSONS[1]) return;
 const L = window.LESSONS[1];
 const $ = (s, r = document) => r.querySelector(s);
@@ -1098,7 +1100,8 @@ function silentUrl() { const n = 2205, b = new ArrayBuffer(44 + n * 2), d = new 
   return URL.createObjectURL(new Blob([b], { type: 'audio/wav' })); }
 function playRec(i, off, mix) { // trả về đối tượng có stop(); mix=true: đi qua WebAudio (chỉ dùng khi xuất video)
   if (mix && !SIMPLE) { const s = AC.createBufferSource(), gg = AC.createGain(); gg.gain.value = recs[i].gain || 1; s.buffer = decoded[i].buf; s.connect(gg); gg.connect(recGain); s.start(0, off); return s; }
-  recEl.src = recs[i].playUrl || recs[i].url; const go = () => { try { recEl.currentTime = off; } catch (e) { } recEl.play().catch(() => { }); };
+  recEl.src = recs[i].playUrl || recs[i].url; const go = () => { try { recEl.currentTime = off; } catch (e) { } recEl.play().catch(e => alog('❌ trình duyệt chặn phát: ' + (e && e.name) + ' ' + (e && e.message || ''))); };
+  alog(`gọi phát bản thu câu ${i + 1} (${recs[i].playUrl ? 'bản đã nâng âm lượng x' + (recs[i].gain || 1).toFixed(1) : 'bản gốc'})`);
   if (recEl.readyState >= 1) go(); else recEl.addEventListener('loadedmetadata', go, { once: true });
   return { stop: () => { recEl.pause(); } };
 }
@@ -1190,6 +1193,8 @@ function startSeg(i) {
 function stopSeg() { const d = dubbing; d.shown = null; if (d.mr && d.mr.state === 'recording') d.mr.stop(); prompter(cues[d.cur], 'done', 1); d.cur = -1; applyMix(false); }
 function endDub() { const v = vidEl(); if (!dubbing) return; if (dubbing.cur >= 0) stopSeg(); dubbing.stream.getTracks().forEach(t => t.stop()); dubbing = null; setTimeout(() => audioMode('playback'), 300); v.pause(); endMix(); setTimeout(() => { $('#prompter').hidden = true; }, 1200); toast('Xong! Bấm “Nghe thử bản lồng tiếng”.'); }
 $('#stopDub').addEventListener('click', endDub);
+$('#alogCopy').addEventListener('click', () => { copyText(navigator.userAgent + '\nBản ' + BUILD + '\n' + alogLines.join('\n')); toast('Đã chép nhật ký — dán vào chat với Claude'); });
+$('#buildTag').textContent = 'Phiên bản trang: ' + BUILD;
 const freeRec = () => { const c = $('#freeRec'); return !c || c.checked; };
 try { const fr = localStorage.getItem('hskverse_free'); if (fr != null) $('#freeRec').checked = fr === '1'; } catch (e) { }
 $('#freeRec').addEventListener('change', e => { try { localStorage.setItem('hskverse_free', e.target.checked ? '1' : '0'); } catch (x) { } });
@@ -1234,8 +1239,13 @@ $('#cueList').addEventListener('click', e => {
 let stopAt = null, monCue = -1, monSrc = null, soloEl = null;
 /* iPad/iPhone: khi đang mở micro, iOS chuyển loa sang chế độ gọi điện (rất nhỏ / ra loa thoại). Thu xong thì trả về chế độ phát nhạc. */
 function audioMode(m) { try { if (navigator.audioSession) navigator.audioSession.type = m; } catch (e) { } if (m === 'playback' && AC && AC.state !== 'running') AC.resume().catch(() => { }); }
-function jumpTo(i, until, pre) { const v = vidEl(); if (!v.src) return; stopMon(); v.currentTime = Math.max(0, cues[i].start - (pre || 0)); stopAt = until; v.play(); }
-function stopMon() { if (monSrc) { try { monSrc.stop(); } catch (e) { } monSrc = null; } monCue = -1; }
+const alogLines = []; let alogOnce = {};
+function alog(m) { const v = vidEl(); alogLines.push(`[${new Date().toLocaleTimeString('vi-VN')} · phim ${v.currentTime.toFixed(2)}s] ${m}`); if (alogLines.length > 80) alogLines.shift(); const t = $('#alog'); if (t) t.value = alogLines.join('\n'); }
+recEl.addEventListener('playing', () => alog(`▶ thẻ audio đang phát giọng bạn (volume ${recEl.volume}, muted ${recEl.muted}, từ ${recEl.currentTime.toFixed(2)}s)`));
+recEl.addEventListener('pause', () => alog('⏸ thẻ audio dừng'));
+recEl.addEventListener('error', () => alog('❌ thẻ audio lỗi: ' + (recEl.error && recEl.error.code)));
+function jumpTo(i, until, pre) { alog(`Bấm nghe lại câu ${i + 1}: tua về ${Math.max(0, cues[i].start - (pre || 0)).toFixed(2)}s, dừng ở ${until.toFixed(2)}s · bản thu: ${recs[i] ? 'có' : 'KHÔNG'} · giải mã: ${decoded[i] ? decoded[i].buf.duration.toFixed(2) + 's' : 'CHƯA'} · vai câu: ${cues[i].who}, vai đang chọn: ${dubRole} · "dùng bản thu" ${$('#useMine').checked ? 'bật' : 'TẮT'} · AudioContext ${AC ? AC.state : 'chưa tạo'} · SIMPLE ${SIMPLE}`); const v = vidEl(); if (!v.src) return; stopMon(); v.currentTime = Math.max(0, cues[i].start - (pre || 0)); stopAt = until; v.play(); }
+function stopMon() { if (monSrc) alog('dừng bản thu'); if (monSrc) { try { monSrc.stop(); } catch (e) { } monSrc = null; } monCue = -1; }
 async function decodeOne(i) {
   if (!recs[i]) return; ensureGraph();
   try {
@@ -1283,9 +1293,10 @@ function monitorTick() {
   const v = vidEl(); if (!v.src || dubbing || previewing) return;
   const t = v.currentTime;
   if (stopAt != null && t >= stopAt) { stopAt = null; v.pause(); return; }
+  if (!v.paused && (!$('#useMine').checked || !AC)) { const k = 'skip' + (!AC) + $('#useMine').checked; if (!alogOnce[k]) { alogOnce[k] = 1; alog(`⚠️ bỏ qua bản thu vì ${!AC ? 'AudioContext chưa tạo' : 'ô “dùng bản thu của tôi” đang tắt'}`); } }
   if (v.paused || !$('#useMine').checked || !AC) return;
   const i = mineAt(t); const has = i >= 0;
-  if (has) { if (monCue !== i) { stopMon(); monCue = i; applyMix(true); monSrc = playRec(i, Math.max(0, t - cues[i].start)); } }
+  if (has) { if (monCue !== i) { stopMon(); monCue = i; applyMix(true); alog(`Tới câu ${i + 1}: tắt tiếng gốc (${origGain ? 'gain=' + origGain.gain.value.toFixed(2) : 'muted=' + v.muted}), phát bản thu từ ${Math.max(0, t - cues[i].start).toFixed(2)}s`); monSrc = playRec(i, Math.max(0, t - cues[i].start)); } }
   else { if (monCue >= 0) stopMon(); if (Object.keys(decoded).length || dubRole === 'ALL') applyMix(false); }
 }
 requestAnimationFrame(monitorTick);
