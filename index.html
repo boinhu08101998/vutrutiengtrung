@@ -150,6 +150,7 @@ ol.howto li{margin:4px 0}
 .steps-v li{margin:6px 0}
 .prompter{margin:8px 0 0;background:#0f1530e6;color:#fff;border-radius:14px;padding:10px 16px;text-align:center;z-index:3}
 .prompter .pstate{font-size:13px;letter-spacing:.5px;color:#c9c1ff}.prompter.rec .pstate{color:#ff8a8a;font-weight:700}.prompter.done .pstate{color:#8ff0c8}
+.prompter .pdone{margin-top:10px;background:#12a383;color:#fff;font-size:17px;padding:12px 22px;border:0}.prompter.over .pstate{color:#ffb347;font-weight:700}.prompter.over .pbar i{background:#ffb347}
 .prompter .pzh{font-family:var(--zh);font-size:26px;margin:2px 0}.prompter .ppy{color:#c9c1ff;font-size:15px}.prompter .pvi{color:#ffe9a8;font-size:14px}
 .pbar{height:8px;background:#ffffff22;border-radius:9px;margin-top:8px;overflow:hidden}.pbar i{display:block;height:100%;background:linear-gradient(90deg,#12a383,#f2b632)}.prompter.rec .pbar i{background:linear-gradient(90deg,#ff5d5d,#f2b632)}
 .pdur{font-size:12px;opacity:.7;margin-top:2px}.cue.mine{border-left:4px solid #d6456b}.cue .dur{display:block;font-size:11.5px;color:#999}
@@ -315,7 +316,7 @@ ol.howto li{margin:4px 0}
    <div class="row"><label class="small">Vai tôi lồng: <select id="dubRole"><option value="F">♀ Nữ</option><option value="M">♂ Nam</option><option value="ALL">Cả hai vai (tắt hết tiếng gốc)</option></select></label>
     <button class="btn" id="dubAll">🎙 Lồng tiếng cả clip</button><button class="btn ghost small" id="stopDub">⏹ Dừng</button>
     <button class="btn ghost" id="previewBtn">▶ Nghe thử</button><button class="btn ghost" id="exportBtn">⬇ Xuất video</button></div>
-   <div class="row"><label class="small"><input type="checkbox" id="showPyV" checked> pinyin</label><label class="small"><input type="checkbox" id="showViV" checked> nghĩa</label><label class="small"><input type="checkbox" id="onlyMine"> chỉ hiện lời thoại vai tôi</label><label class="small"><input type="checkbox" id="useMine" checked> phát giọng tôi ở câu đã thu</label>
+   <div class="row"><label class="small"><input type="checkbox" id="showPyV" checked> pinyin</label><label class="small"><input type="checkbox" id="showViV" checked> nghĩa</label><label class="small" title="Không cắt khi hết thời lượng câu gốc: nói xong thì bấm ✔ hoặc phím cách"><input type="checkbox" id="freeRec" checked> 🆓 thu tự do (không cắt giữa câu)</label><label class="small"><input type="checkbox" id="onlyMine"> chỉ hiện lời thoại vai tôi</label><label class="small"><input type="checkbox" id="useMine" checked> phát giọng tôi ở câu đã thu</label>
     <button class="btn ghost small" id="loopBtn">🔁 Lặp câu hiện tại</button><label class="small">Tốc độ xem <select id="slowBtn"><option value="1">1×</option><option value="0.85">0.85×</option><option value="0.7">0.7×</option></select></label><span id="dubInfo" class="muted small"></span></div>
    <div class="row"><label class="small">🎤 Micro: <select id="micSel"><option value="">Micro mặc định</option></select></label><button class="btn ghost small" id="micTest">Thử micro</button><span class="micmeter"><i id="micBar"></i></span><span id="micRes" class="small"></span></div>
    <div class="row"><label class="small">🎙 Âm lượng giọng bạn <input type="range" id="recVol" min="0.3" max="3" step="0.1" value="1.2"></label><label class="small">🎵 Âm lượng nhạc nền <input type="range" id="bgVol" min="0" max="4" step="0.1" value="1.5"></label></div>
@@ -1127,9 +1128,9 @@ function prompter(c, state, frac, countdown) {
   const p = $('#prompter');
   if (!c) { p.hidden = true; return; }
   p.hidden = false; p.className = 'prompter ' + state;
-  p.innerHTML = `<div class="pstate">${c.who === 'M' ? '♂ Nam · ' : c.who === 'F' ? '♀ Nữ · ' : ''}${state === 'ready' ? `Chuẩn bị… ${countdown}` : state === 'rec' ? '● ĐANG THU — nói ngay' : '✔ Xong câu'}</div>
+  p.innerHTML = `<div class="pstate">${c.who === 'M' ? '♂ Nam · ' : c.who === 'F' ? '♀ Nữ · ' : ''}${state === 'ready' ? `Chuẩn bị… ${countdown}` : state === 'rec' ? '● ĐANG THU — nói ngay' : state === 'over' ? '● VẪN ĐANG THU — cứ nói hết câu' : '✔ Xong câu'}</div>
     <div class="pzh">${esc(c.zh)}</div>${c.py ? `<div class="ppy">${esc(c.py)}</div>` : ''}${c.vi ? `<div class="pvi">${esc(c.vi)}</div>` : ''}
-    <div class="pbar"><i style="width:${Math.round(frac * 100)}%"></i></div><div class="pdur">${(c.end - c.start).toFixed(1)} giây</div>`;
+    <div class="pbar"><i style="width:${Math.round(frac * 100)}%"></i></div><div class="pdur">${(c.end - c.start).toFixed(1)} giây${state === 'over' ? ' · đã hết thời lượng gốc' : ''}</div>${(state === 'rec' || state === 'over') && freeRec() ? '<button class="btn pdone" data-pdone>✔ Nói xong (phím cách)</button>' : ''}`;
 }
 
 // --- Phiên lồng tiếng: phát video, tới câu của bạn thì tắt tiếng gốc + thu đúng độ dài câu ---
@@ -1141,34 +1142,47 @@ async function startDub(targets) {
   let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio: micConstraints() }); } catch (e) { micFail(e); return; }
   ensureGraph(); await AC.resume();
   const first = cues[targets[0]], last = cues[targets[targets.length - 1]];
-  dubbing = { stream, targets: new Set(targets), mr: null, cur: -1, endAt: last.end + 0.8 };
+  dubbing = { stream, targets: new Set(targets), mr: null, cur: -1, endAt: last.end + 0.8 }; const recsDone = { has: i => dubbing && dubbing.done && dubbing.done.has(i) };
   v.currentTime = Math.max(0, first.start - 3); applyMix(false); v.play();
   const tick = () => {
     if (!dubbing) return; const t = v.currentTime;
     // câu sắp tới trong danh sách cần thu
-    const nextI = targets.find(i => t < cues[i].end);
-    if (dubbing.cur >= 0) { const c = cues[dubbing.cur]; prompter(c, 'rec', Math.min(1, (t - c.start) / (c.end - c.start))); if (t >= c.end) stopSeg(); }
+    const nextI = targets.find(i => t < cues[i].end && !recsDone.has(i));
+    if (dubbing.cur >= 0) { const c = cues[dubbing.cur], k = (t - c.start) / (c.end - c.start);
+      if (!freeRec()) { prompter(c, 'rec', Math.min(1, k)); if (t >= c.end) stopSeg(); }
+      else { if (!dubbing.shown || dubbing.shown !== (k >= 1 ? 'over' : 'rec') || k < 1) { prompter(c, k >= 1 ? 'over' : 'rec', Math.min(1, k)); dubbing.shown = k >= 1 ? 'over' : 'rec'; }
+        const nx = [...dubbing.targets].filter(j => j > dubbing.cur).sort((a, b) => a - b)[0];
+        if (nx != null && t >= cues[nx].start - 0.05) stopSeg(); } }
     else if (nextI != null) {
       const c = cues[nextI];
       if (t >= c.start) startSeg(nextI);
       else if (c.start - t < 3) prompter(c, 'ready', 0, Math.ceil(c.start - t));
       else $('#prompter').hidden = true;
     }
-    if (t >= dubbing.endAt || v.ended) { endDub(); return; }
+    if ((t >= dubbing.endAt && dubbing.cur < 0) || v.ended) { endDub(); return; }
     requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick);
 }
 function startSeg(i) {
-  const d = dubbing; d.cur = i; applyMix(true);
+  const d = dubbing; d.cur = i; applyMix(true); (d.done = d.done || new Set()).add(i);
   const chunks = []; const mr = new MediaRecorder(d.stream); d.mr = mr; const t0 = vidEl().currentTime;
   mr.ondataavailable = e => chunks.push(e.data);
   mr.onstop = () => { const blob = new Blob(chunks, { type: mr.mimeType || 'audio/webm' }); if (recs[i]) URL.revokeObjectURL(recs[i].url); recs[i] = { blob, url: URL.createObjectURL(blob), lag: Math.max(0, t0 - cues[i].start) }; decodeOne(i); renderCues(); };
   mr.start();
 }
-function stopSeg() { const d = dubbing; if (d.mr && d.mr.state === 'recording') d.mr.stop(); prompter(cues[d.cur], 'done', 1); d.cur = -1; applyMix(false); }
+function stopSeg() { const d = dubbing; d.shown = null; if (d.mr && d.mr.state === 'recording') d.mr.stop(); prompter(cues[d.cur], 'done', 1); d.cur = -1; applyMix(false); }
 function endDub() { const v = vidEl(); if (!dubbing) return; if (dubbing.cur >= 0) stopSeg(); dubbing.stream.getTracks().forEach(t => t.stop()); dubbing = null; v.pause(); endMix(); setTimeout(() => { $('#prompter').hidden = true; }, 1200); toast('Xong! Bấm “Nghe thử bản lồng tiếng”.'); }
 $('#stopDub').addEventListener('click', endDub);
+const freeRec = () => { const c = $('#freeRec'); return !c || c.checked; };
+try { const fr = localStorage.getItem('hskverse_free'); if (fr != null) $('#freeRec').checked = fr === '1'; } catch (e) { }
+$('#freeRec').addEventListener('change', e => { try { localStorage.setItem('hskverse_free', e.target.checked ? '1' : '0'); } catch (x) { } });
+function doneSpeaking() { if (dubbing && dubbing.cur >= 0) stopSeg(); }
+$('#prompter').addEventListener('pointerdown', e => { if (e.target.closest('[data-pdone]')) { e.preventDefault(); doneSpeaking(); } });
+document.addEventListener('keydown', e => { if (e.code === 'Space' && dubbing && dubbing.cur >= 0 && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) { e.preventDefault(); doneSpeaking(); } });
+/* Bản thu có thể dài hơn câu gốc: tắt tiếng gốc cho tới khi bản thu phát xong */
+const recEnd = i => { const c = cues[i], d = decoded[i]; return d ? Math.max(c.end, c.start + d.buf.duration) : c.end; };
+const mineAt = t => cues.findIndex((c, i) => isMine(c) && decoded[i] && t >= c.start && t < recEnd(i));
 // Không có video (kịch bản mẫu): vai còn lại đọc bằng giọng máy, câu của bạn thu đúng thời lượng
 async function dubNoVideo(targets) {
   let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio: micConstraints() }); } catch (e) { micFail(e); return; }
@@ -1197,7 +1211,7 @@ $('#cueList').addEventListener('click', e => {
   const s = e.target.closest('[data-seek],[data-jump]'); if (s) { const i = +(s.dataset.seek || s.dataset.jump); jumpTo(i, null); }
   const w = e.target.closest('[data-who]'); if (w) { const c = cues[+w.dataset.who]; c.who = c.who === '?' ? 'M' : c.who === 'M' ? 'F' : '?'; renderCues(); }
   const r = e.target.closest('[data-rec]'); if (r) startDub([+r.dataset.rec]);
-  const p = e.target.closest('[data-play]'); if (p) { const i = +p.dataset.play; if (vidEl().src) jumpTo(i, cues[i].end + 0.4, 1.5); else new Audio(recs[i].url).play(); }
+  const p = e.target.closest('[data-play]'); if (p) { const i = +p.dataset.play; if (vidEl().src) jumpTo(i, recEnd(i) + 0.4, 1.5); else new Audio(recs[i].url).play(); }
 });
 // --- Phát giọng của bạn mỗi khi video chạy qua câu đã thu (dù bấm play, tua hay bấm vào câu) ---
 let stopAt = null, monCue = -1, monSrc = null;
@@ -1238,7 +1252,7 @@ function monitorTick() {
   const t = v.currentTime;
   if (stopAt != null && t >= stopAt) { stopAt = null; v.pause(); return; }
   if (v.paused || !$('#useMine').checked || !AC) return;
-  const i = curCue(t); const has = i >= 0 && isMine(cues[i]) && decoded[i];
+  const i = mineAt(t); const has = i >= 0;
   if (has) { if (monCue !== i) { stopMon(); monCue = i; applyMix(true); const s = AC.createBufferSource(); s.buffer = decoded[i].buf; s.connect(recGain); s.start(0, Math.max(0, t - cues[i].start)); monSrc = s; } }
   else { if (monCue >= 0) stopMon(); if (Object.keys(decoded).length || dubRole === 'ALL') applyMix(false); }
 }
@@ -1290,7 +1304,7 @@ async function playDub(record) {
   if (mr) mr.start(1000);
   v.play();
   const tick = () => {
-    if (!previewing) return; const t = v.currentTime; const i = curCue(t); const mine = i >= 0 && isMine(cues[i]) && decoded[i];
+    if (!previewing) return; const t = v.currentTime; const i = mineAt(t); const mine = i >= 0;
     applyMix(!!mine);
     if (mine && !started.has(i)) { started.add(i); const s = AC.createBufferSource(); s.buffer = decoded[i].buf; s.connect(recGain); s.start(0, Math.max(0, t - cues[i].start)); }
     if (rangeB != null && t >= rangeB) v.pause();
