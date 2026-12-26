@@ -387,7 +387,7 @@ ol.howto li{margin:4px 0}
 /* ================== VŨ TRỤ TIẾNG TRUNG — app.js ================== */
 (function () {
 'use strict';
-const BUILD = '20/12 19:35';
+const BUILD = '26/12 19:00';
 if (!window.LESSONS || !window.LESSONS[1]) return;
 const L = window.LESSONS[1];
 const $ = (s, r = document) => r.querySelector(s);
@@ -1079,7 +1079,7 @@ function loadDemo() {
 function setVideo(blob, name) { const v = vidEl(); if (v.src) URL.revokeObjectURL(v.src); v.src = URL.createObjectURL(blob); v.hidden = false; $('#noVid').hidden = true; vidBlob = blob; vidName = name; }
 $('#vidFile').addEventListener('change', e => { const f = e.target.files[0]; if (!f) return; setVideo(f, f.name); if (!curProj || mediaSaved.video) { curProj = null; mediaSaved = {}; } else mediaSaved.video = false; if (cues.length) scheduleSave(); });
 function loadSubs(t) { cues = parseSubs(t); recs = {}; decoded = {}; curProj = null; mediaSaved = { video: false, bg: false }; renderSpeakers(); renderCues(); toast(`Đã nạp ${cues.length} câu thoại`); }
-$('#subFile').addEventListener('change', e => { const f = e.target.files[0]; if (f) f.text().then(loadSubs); });
+$('#subFile').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) f.text().then(t => /"kind"\s*:\s*"hskverse-dub"/.test(t.slice(0, 300)) ? importDraftText(t) : loadSubs(t)); });
 $('#subPasteBtn').addEventListener('click', () => loadSubs($('#subPaste').value));
 $('#demoBtn').addEventListener('click', loadDemo);
 $('#dubRole').addEventListener('change', e => { dubRole = e.target.value; renderCues(); });
@@ -1442,9 +1442,10 @@ $('#draftExp').addEventListener('click', async () => {
   const pack = { kind: 'hskverse-dub', v: 1, name, vidName, bgName, bg, cues, dubRole, rangeA, rangeB, recs: rec, exported: Date.now() };
   await download(name.replace(/[\\/:*?"<>|]+/g, '-') + '.longtieng.json', JSON.stringify(pack), 'application/json');
 });
-$('#draftImp').addEventListener('change', async e => {
-  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-  let p; try { p = JSON.parse(await f.text()); } catch (x) { p = null; }
+$('#draftImp').addEventListener('change', async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; const t = await f.text();
+  if (/^\s*\[/.test(t) || !/hskverse-dub/.test(t.slice(0, 200))) { if (/^\s*\[|-->/.test(t)) { loadSubs(t); return; } } importDraftText(t); });
+async function importDraftText(txt) {
+  let p; try { p = JSON.parse(txt); } catch (x) { p = null; }
   if (!p || p.kind !== 'hskverse-dub' || !Array.isArray(p.cues)) { toast('File này không phải bản nháp lồng tiếng (.longtieng.json).'); return; }
   const id = 'p' + Date.now(), rb = {};
   Object.entries(p.recs || {}).forEach(([i, r]) => rb[i] = blobOf(r.b64, r.type));
@@ -1452,7 +1453,7 @@ $('#draftImp').addEventListener('change', async e => {
   catch (x) { toast('Không lưu được vào thư viện (bộ nhớ đầy?)'); return; }
   if (p.bg && p.bg.b64) { try { await dbPut('media', { id: id + ':bg', blob: blobOf(p.bg.b64, p.bg.type) }); await dbPut('projects', Object.assign(await dbGet('projects', id), { hasBg: true })); } catch (x) { } }
   await openProj(id); toast(`Đã nhập “${p.name}” (${Object.keys(rb).length} câu đã thu${p.bg ? ', có nhạc nền' : ''}). Giờ bấm “🎞 Chọn video” và chọn ${p.vidName || 'video'}.`);
-});
+}
 renderLib();
 function ffmpegScript() {
   const mine = cues.map((c, i) => ({ c, i })).filter(x => isMine(x.c));
